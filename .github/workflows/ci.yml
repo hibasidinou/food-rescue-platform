@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
         service:
           - discovery-service
@@ -40,25 +41,17 @@ jobs:
       - name: Build and Test with Maven
         run: mvn clean package -f ${{ matrix.service }}/pom.xml
 
-      # 1. Connexion sécurisée à Docker Hub via vos secrets personnalisés
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
-          password: ${{ secrets.DOCKER_FOOD_RESCUE_PASSWORD }}
-
-      # 2. Construction et envoi de l'image Docker pour chaque microservice
-      - name: Build and Push Docker Image
+      # Build and scan locally for both PRs and pushes.
+      - name: Build Docker Image
         uses: docker/build-push-action@v5
         with:
           context: ./${{ matrix.service }}
           file: ./${{ matrix.service }}/Dockerfile
-          push: true
+          load: true
+          push: false
           tags: abdo202/${{ matrix.service }}:latest
 
-      # ==========================================
-      # Scan de vulnérabilités avec Trivy
-      # ==========================================
+      # Keep the existing non-blocking vulnerability policy for now.
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -68,3 +61,15 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           severity: 'CRITICAL,HIGH'
+
+      # Never authenticate or publish images on pull requests.
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_FOOD_RESCUE_USERNAME }}
+          password: ${{ secrets.DOCKER_FOOD_RESCUE_PASSWORD }}
+
+      - name: Push Docker Image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker push abdo202/${{ matrix.service }}:latest
